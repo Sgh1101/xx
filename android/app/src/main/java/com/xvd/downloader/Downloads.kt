@@ -6,6 +6,7 @@ import android.media.MediaScannerConnection
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -78,6 +79,9 @@ object Downloads {
                 t.uri = o.optString("uri").ifEmpty { null }
                 tasks.add(t)
             }
+            app.getSharedPreferences("xvd_seen", Context.MODE_PRIVATE).getString("names", "")!!
+                .split("\n").filterTo(seen) { it.isNotEmpty() }
+            tasks.filter { it.state == State.DONE }.mapTo(seen) { it.name }
         }
     }
 
@@ -185,17 +189,22 @@ object Downloads {
         synchronized(lock) {
             if (tasks.any { it.name == name && it.state != State.FAILED && it.state != State.CANCELED }) return false
             tasks.add(0, t)
-            while (tasks.size > MAX) {
-                val idx = tasks.indexOfLast { it.state == State.DONE || it.state == State.CANCELED || it.state == State.FAILED }
-                if (idx < 0) break
-                tasks.removeAt(idx)
-            }
+            trim()
         }
         save()
         submit(t)
         changed(true)
         DownloadService.start(app)
         return true
+    }
+
+    /** 기록이 너무 길면 오래된 끝난 항목부터 제거 (lock 안에서 호출) */
+    private fun trim() {
+        while (tasks.size > MAX) {
+            val idx = tasks.indexOfLast { it.state == State.DONE || it.state == State.CANCELED || it.state == State.FAILED }
+            if (idx < 0) break
+            tasks.removeAt(idx)
+        }
     }
 
     private fun find(id: String): Task? = synchronized(lock) { tasks.firstOrNull { it.id == id } }
@@ -260,6 +269,55 @@ object Downloads {
         save(); changed(true)
     }
 
+    // ---------------- 폰끼리 보내기 ----------------
+
+    /** 파일 크기. 지워졌거나 열 수 없으면 -1 */
+    fun sizeOf(uri: Uri): Long =
+        runCatching { app.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull() ?: -1L
+
+    /** 이미 받았거나 받는 중인지 (받았지만 파일을 지운 경우는 없는 것으로) */
+    fun has(name: String): Boolean = snapshot().any { t ->
+        t.name == name && when (t.state) {
+            State.DONE -> t.uri?.let { sizeOf(Uri.parse(it)) > 0 } ?: false
+            State.QUEUED, State.RUNNING, State.PAUSED -> true
+            else -> false
+        }
+    }
+
+    /**
+     * 한 번이라도 가졌던 파일 이름. 자동 동기화에서 내가 지운 파일이나
+     * 기록에서 밀려난 파일이 매일 다시 넘어오지 않게 한다.
+     */
+    private val seen = LinkedHashSet<String>()
+
+    fun wasSeen(name: String): Boolean = synchronized(lock) { name in seen }
+
+    private fun markSeen(name: String) {
+        val text = synchronized(lock) {
+            if (!seen.add(name)) return
+            while (seen.size > 10_000) seen.remove(seen.first())
+            seen.joinToString("\n")
+        }
+        app.getSharedPreferences("xvd_seen", Context.MODE_PRIVATE).edit().putString("names", text).apply()
+    }
+
+    /** 다른 폰에서 받은 파일을 저장하고 기록에 완료로 추가 */
+    fun addReceived(name: String, src: File) {
+        val t = Task(UUID.randomUUID().toString(), "", name, System.currentTimeMillis())
+        t.total = src.length()
+        t.bytes = t.total
+        t.uri = publish(t, src)
+        t.state = State.DONE
+        synchronized(lock) {
+            // 같은 이름의 끝난 기록(실패, 취소, 파일이 지워진 것)은 새것으로 바꿈
+            tasks.removeAll { it.name == name && (it.state == State.DONE || it.state == State.FAILED || it.state == State.CANCELED) }
+            tasks.add(0, t)
+            trim()
+        }
+        markSeen(name)
+        save(); changed(true)
+    }
+
     // ---------------- 실제 다운로드 ----------------
 
     /** 대기 중인 작업을 동시 다운로드 수 한도 안에서 오래된 순으로 시작 */
@@ -289,11 +347,9 @@ object Downloads {
         start.forEach { (t, g) -> pool.execute { run(t, g) } }
     }
 
-    private fun partFile(t: Task): File {
-        val dir = app.getExternalFilesDir("partial") ?: File(app.filesDir, "partial")
-        dir.mkdirs()
-        return File(dir, t.id + ".part")
-    }
+    fun partialDir(): File = (app.getExternalFilesDir("partial") ?: File(app.filesDir, "partial")).apply { mkdirs() }
+
+    private fun partFile(t: Task) = File(partialDir(), t.id + ".part")
 
     private fun open(url: String, from: Long): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -351,6 +407,7 @@ object Downloads {
                 t.uri = uri
                 if (t.total > 0) t.bytes = t.total
             }
+            markSeen(t.name)
             save(); changed(true)
         } catch (e: Exception) {
             if (t.gen != g) return // 일시정지로 연결을 끊은 경우
