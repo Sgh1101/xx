@@ -132,11 +132,22 @@
       "#xvd-pop svg{width:55%;height:55%;fill:currentColor;pointer-events:none;}" +
       "#xvd-pop .n{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:#8b5cf6;color:#fff;font:700 10px/15px system-ui,sans-serif;text-align:center;pointer-events:none;}" +
       "#xvd-tip{position:fixed;z-index:99999;padding:4px 9px;border-radius:9999px;background:rgba(11,13,16,.88);border:1px solid #262c34;color:#e7e9ea;font:600 11px system-ui,sans-serif;white-space:nowrap;pointer-events:none;transition:opacity .25s;}" +
-      "#xvd-panel{position:fixed;right:12px;bottom:84px;z-index:99999;display:flex;flex-direction:column;gap:8px;align-items:flex-end;font:600 14px system-ui,sans-serif;}" +
-      "#xvd-panel button{padding:11px 16px;border:0;border-radius:9999px;color:#fff;font:700 14px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.5);background:linear-gradient(90deg,#3b82f6,#8b5cf6);}" +
-      "#xvd-panel button.alt{background:#1c2128;border:1px solid #262c34;}" +
-      "#xvd-panel button:disabled{opacity:.55;}" +
-      "#xvd-panel .info{padding:5px 11px;border-radius:9999px;background:rgba(11,13,16,.85);border:1px solid #262c34;color:#e7e9ea;font-size:12px;}";
+      "#xvd-panel{position:fixed;right:12px;bottom:136px;z-index:99998;display:flex;flex-direction:column;gap:8px;align-items:flex-end;font:600 13px system-ui,sans-serif;-webkit-tap-highlight-color:transparent;}" +
+      "#xvd-panel button{margin:0;border:0;color:#fff;font:700 13px system-ui,sans-serif;white-space:nowrap;}" +
+      "#xvd-panel .pill{display:flex;align-items:center;gap:5px;height:36px;padding:0 13px 0 10px;border-radius:18px;background:rgba(20,24,29,.94);border:1.5px solid #4da3ff;box-shadow:0 3px 10px rgba(0,0,0,.5);}" +
+      "#xvd-panel .pill svg{width:18px;height:18px;}" +
+      "#xvd-panel.open .pill{background:#4da3ff;}" +
+      "#xvd-panel .sheet{display:none;box-sizing:border-box;width:236px;max-width:calc(100vw - 24px);padding:12px;border-radius:18px;background:#14181d;border:1px solid #262c34;box-shadow:0 8px 24px rgba(0,0,0,.55);color:#e7e9ea;}" +
+      "#xvd-panel.open .sheet{display:block;}" +
+      "#xvd-panel .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;}" +
+      "#xvd-panel .cnt{margin-top:2px;color:#8b98a5;font-size:12px;font-weight:500;}" +
+      "#xvd-panel .row{display:flex;gap:8px;margin-top:10px;}" +
+      "#xvd-panel .row button{flex:1;height:40px;padding:0 8px;border-radius:12px;background:#1c2128;}" +
+      "#xvd-panel .row button.opt{height:36px;color:#8b98a5;border:1px solid #262c34;}" +
+      "#xvd-panel .row button.opt.on{color:#4da3ff;border-color:#4da3ff;background:rgba(77,163,255,.12);}" +
+      "#xvd-panel .row button.go{background:linear-gradient(90deg,#3b82f6,#8b5cf6);}" +
+      "#xvd-panel button:active{opacity:.75;}" +
+      "#xvd-panel button:disabled{opacity:.45;}";
     (document.head || document.documentElement).appendChild(s);
   }
 
@@ -342,7 +353,7 @@
     ["click", "touchstart", "touchend", "mousedown", "mouseup"].forEach(function (ev) {
       pop.addEventListener(ev, function (e) { e.stopPropagation(); if (ev === "click") e.preventDefault(); }, { passive: false });
     });
-    window.addEventListener("resize", function () { if (pop) clampPlace(pop.offsetLeft, pop.offsetTop); });
+    window.addEventListener("resize", function () { if (pop && !drag) loadPos(); }); // 하단바가 숨거나 나타나도 저장한 자리로
   }
 
   function renderPop() {
@@ -358,7 +369,7 @@
     var total = c ? c.v + c.p : 0;
     var badge = pop.querySelector(".n");
     badge.style.display = total > 1 ? "" : "none";
-    badge.textContent = total;
+    setText(badge, String(total));
     // 대상이 바뀌면 누구 게시물인지 잠깐 표시
     if (cur.id !== lastTarget || wasHidden) {
       lastTarget = cur.id;
@@ -377,50 +388,79 @@
     var m = location.pathname.match(/^\/([A-Za-z0-9_]+)(?:\/(?:media|with_replies|highlights))?\/?$/);
     return m && RESERVED.indexOf(m[1].toLowerCase()) < 0 ? m[1] : null;
   }
-  var includeRt = true;
-  var includePhotos = true;
+  function loadOpt(k) { try { return localStorage.getItem(k) !== "0"; } catch (e) { return true; } }
+  function saveOpt(k, on) { try { localStorage.setItem(k, on ? "1" : "0"); } catch (e) {} }
+  var includeRt = loadOpt("xvd-rt");
+  var includePhotos = loadOpt("xvd-ph");
+  // 내용이 그대로면 건드리지 않음 (화면 변화 감지가 스스로를 계속 깨우지 않도록)
+  function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
   function userVideos(user) {
     var u = user.toLowerCase();
     return Object.keys(tweets).map(function (k) { return tweets[k]; })
       .filter(function (t) { return t.user.toLowerCase() === u || (includeRt && t.rtBy.indexOf(u) >= 0); });
   }
 
-  var panel = null, scrolling = false;
+  // 평소에는 작은 버튼 하나만 보이고, 누르면 옵션이 열리고 다시 누르면(또는 바깥을 누르면) 닫힘
+  var panel = null, panelUser = "", scrolling = false;
+  function setOpen(on) {
+    if (!panel) return;
+    panel.classList.toggle("open", on);
+    panel.querySelector(".pill").setAttribute("aria-expanded", String(on));
+  }
+  function createPanel() {
+    panel = document.createElement("div");
+    panel.id = "xvd-panel";
+    panel.innerHTML =
+      '<div class="sheet"><div class="who"></div><div class="cnt"></div>' +
+      '<div class="row"><button class="opt" data-act="rt">리포스트</button><button class="opt" data-act="ph">사진</button></div>' +
+      '<div class="row"><button data-act="scan"></button><button class="go" data-act="dl"></button></div></div>' +
+      '<button class="pill" data-act="toggle" aria-label="이 계정 한꺼번에 받기" aria-expanded="false">' + ICON + '<span class="t"></span></button>';
+    document.body.appendChild(panel);
+    panel.addEventListener("click", onPanelClick);
+  }
+  document.addEventListener("pointerdown", function (e) {
+    if (panel && !panel.contains(e.target)) setOpen(false);
+  }, true);
+
   function renderPanel() {
     var user = profileUser();
     if (!user) { if (panel) { panel.remove(); panel = null; } return; }
     if (!document.body) return;
-    if (!panel) {
-      panel = document.createElement("div");
-      panel.id = "xvd-panel";
-      panel.innerHTML = '<div class="info"></div><button class="alt" data-act="rt"></button><button class="alt" data-act="ph"></button><button class="alt" data-act="scan"></button><button data-act="dl"></button>';
-      document.body.appendChild(panel);
-      panel.addEventListener("click", onPanelClick);
-    }
+    if (!panel) createPanel();
+    if (panelUser !== user) { panelUser = user; setOpen(false); }
     var list = userVideos(user);
     var c = countKinds(list);
     var n = c.v + (includePhotos ? c.p : 0);
     var rt = list.filter(function (t) { return t.user.toLowerCase() !== user.toLowerCase(); }).length;
-    panel.querySelector(".info").textContent = "@" + user + "  영상 " + c.v + " · 사진 " + c.p + (rt ? "  (리포스트 게시물 " + rt + ")" : "");
-    panel.querySelector('[data-act="rt"]').textContent = includeRt ? "리포스트 포함 ✓" : "리포스트 제외";
-    panel.querySelector('[data-act="ph"]').textContent = includePhotos ? "사진 포함 ✓" : "사진 제외 (영상만)";
-    panel.querySelector('[data-act="scan"]').textContent = scrolling ? "수집 중지" : "끝까지 스크롤하며 수집";
+    setText(panel.querySelector(".who"), "@" + user);
+    setText(panel.querySelector(".cnt"), "영상 " + c.v + " · 사진 " + c.p + (rt ? " · 리포스트 " + rt : ""));
+    [["rt", includeRt], ["ph", includePhotos]].forEach(function (o) {
+      var b = panel.querySelector('[data-act="' + o[0] + '"]');
+      b.classList.toggle("on", o[1]);
+      b.setAttribute("aria-pressed", String(o[1]));
+    });
+    setText(panel.querySelector('[data-act="scan"]'), scrolling ? "수집 중지" : "끝까지 수집");
     var dl = panel.querySelector('[data-act="dl"]');
-    dl.textContent = "전체 다운로드 (" + n + ")";
+    setText(dl, "받기 " + n);
     dl.disabled = n === 0;
+    setText(panel.querySelector(".t"), scrolling ? "수집 중 " + n : String(n));
   }
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   async function onPanelClick(e) {
-    var act = e.target.dataset && e.target.dataset.act, user = profileUser();
-    if (!act || !user) return;
-    if (act === "rt") { includeRt = !includeRt; return renderPanel(); }
-    if (act === "ph") { includePhotos = !includePhotos; return renderPanel(); }
+    e.stopPropagation();
+    var btn = e.target.closest("[data-act]"), user = profileUser();
+    if (!btn || !user) return;
+    var act = btn.dataset.act;
+    if (act === "toggle") return setOpen(!panel.classList.contains("open"));
+    if (act === "rt") { includeRt = !includeRt; saveOpt("xvd-rt", includeRt); return renderPanel(); }
+    if (act === "ph") { includePhotos = !includePhotos; saveOpt("xvd-ph", includePhotos); return renderPanel(); }
     if (act === "scan") {
       if (scrolling) { scrolling = false; return renderPanel(); }
-      scrolling = true; renderPanel();
+      scrolling = true; setOpen(false); renderPanel();
       var last = -1, same = 0;
-      while (scrolling && same < 6) {
+      // 다른 화면으로 넘어가면 멈춤
+      while (scrolling && same < 6 && profileUser() === user) {
         window.scrollTo(0, document.body.scrollHeight);
         await sleep(1200);
         var c = Object.keys(tweets).length;
@@ -432,6 +472,7 @@
       var items = [];
       userVideos(user).forEach(function (t) { items = items.concat(files(t, !includePhotos)); });
       send(items);
+      setOpen(false);
     }
   }
 

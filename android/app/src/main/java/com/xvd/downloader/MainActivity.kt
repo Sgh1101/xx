@@ -8,15 +8,18 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -35,6 +38,9 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -65,6 +71,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var pageSettings: View
     private lateinit var btnWifi: TextView
     private lateinit var historyList: LinearLayout
+    private lateinit var tabBar: View
+    private lateinit var loginHint: View
+    private var barToggledAt = 0L
+    private var scrollAcc = 0
+    private var fullView: View? = null
+    private var fullCallback: WebChromeClient.CustomViewCallback? = null
 
     private val io = Executors.newCachedThreadPool()
     private val ui = Handler(Looper.getMainLooper())
@@ -94,6 +106,8 @@ class MainActivity : AppCompatActivity() {
         pageSettings = findViewById(R.id.pageSettings)
         btnWifi = findViewById(R.id.btnWifi)
         historyList = findViewById(R.id.historyList)
+        tabBar = findViewById(R.id.tabBar)
+        loginHint = findViewById(R.id.loginHint)
 
         Downloads.init(this)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -123,8 +137,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val prefs = getSharedPreferences("xvd", Context.MODE_PRIVATE)
-        val loginHint = findViewById<View>(R.id.loginHint)
-        loginHint.visibility = if (prefs.getBoolean("hint_closed", false)) View.GONE else View.VISIBLE
+        loginHint.visibility = if (prefs.getBoolean("hint_closed", false) || isLoggedIn()) View.GONE else View.VISIBLE
         findViewById<View>(R.id.loginHintClose).setOnClickListener {
             loginHint.visibility = View.GONE
             prefs.edit().putBoolean("hint_closed", true).apply()
@@ -138,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    fullView != null -> exitFullscreen()
                     tab == 1 && webView.canGoBack() -> webView.goBack()
                     tab != 0 -> selectTab(0)
                     else -> { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
@@ -179,6 +193,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectTab(t: Int) {
         tab = t
+        showTabBar(true)
         pageLink.visibility = if (t == 0) View.VISIBLE else View.GONE
         pageWeb.visibility = if (t == 1) View.VISIBLE else View.GONE
         pageHistory.visibility = if (t == 2) View.VISIBLE else View.GONE
@@ -196,9 +211,62 @@ class MainActivity : AppCompatActivity() {
 
     private fun styleTab(tabId: Int, iconId: Int, textId: Int, selected: Boolean) {
         val color = ContextCompat.getColor(this, if (selected) R.color.accent else R.color.muted)
-        findViewById<View>(tabId).setBackgroundResource(if (selected) R.drawable.bg_tab_selected else 0)
+        findViewById<View>(tabId).isSelected = selected
         findViewById<ImageView>(iconId).setColorFilter(color)
         findViewById<TextView>(textId).setTextColor(color)
+    }
+
+    /** X 화면을 넓게 쓰도록 하단바를 숨기거나 보이기 */
+    private fun showTabBar(show: Boolean) {
+        scrollAcc = 0
+        val v = if (show) View.VISIBLE else View.GONE
+        if (tabBar.visibility == v) return
+        tabBar.visibility = v
+        barToggledAt = SystemClock.uptimeMillis()
+    }
+
+    private fun onWebScroll(y: Int, oldY: Int) {
+        if (tab != 1) return
+        // 하단바가 바뀌며 생긴 스크롤 위치 변화로 다시 깜빡이지 않도록 잠깐 무시
+        if (SystemClock.uptimeMillis() - barToggledAt < 400) { scrollAcc = 0; return }
+        val dy = y - oldY
+        if ((dy > 0) != (scrollAcc > 0)) scrollAcc = 0
+        scrollAcc += dy
+        when {
+            y < dp(8) || scrollAcc < -dp(24) -> showTabBar(true)
+            scrollAcc > dp(24) -> showTabBar(false)
+        }
+    }
+
+    /** 영상·사진 크게 보기에서는 하단바를 숨기고, 다른 화면으로 가면 다시 보임 */
+    private fun onWebUrlChanged(url: String?) {
+        if (tab == 1) showTabBar(!Regex("/status/\\d+/(video|photo)/").containsMatchIn(url.orEmpty()))
+    }
+
+    // ---------------- 영상 전체화면 ----------------
+
+    private fun enterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
+        if (fullView != null) { callback.onCustomViewHidden(); return }
+        fullView = view
+        fullCallback = callback
+        view.setBackgroundColor(Color.BLACK)
+        (window.decorView as ViewGroup).addView(
+            view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun exitFullscreen() {
+        val view = fullView ?: return
+        val callback = fullCallback
+        fullView = null
+        fullCallback = null
+        (window.decorView as ViewGroup).removeView(view)
+        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        callback?.onCustomViewHidden()
     }
 
     // ---------------- 링크로 받기 ----------------
@@ -328,6 +396,7 @@ class MainActivity : AppCompatActivity() {
         useDocStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         syncInjection(reloadIfAdded = false)
 
+        webView.setOnScrollChangeListener { _, _, y, _, oldY -> onWebScroll(y, oldY) }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val host = request.url.host.orEmpty()
@@ -347,6 +416,8 @@ class MainActivity : AppCompatActivity() {
             // 로그인 직후(주소가 바뀔 때) 스크립트를 켜고 한 번 새로고침
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 syncInjection(reloadIfAdded = true)
+                if (isLoggedIn()) loginHint.visibility = View.GONE // 로그인했으면 안내가 자리를 차지하지 않게
+                onWebUrlChanged(url)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -354,6 +425,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) = enterFullscreen(view, callback)
+            override fun onHideCustomView() = exitFullscreen()
+
             override fun onProgressChanged(view: WebView, newProgress: Int) {
                 progress.progress = newProgress
                 progress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
@@ -510,6 +584,7 @@ class MainActivity : AppCompatActivity() {
         val rebuild = force || sig != renderedSig
         if (rebuild) {
             renderedSig = sig
+            updateHistoryButtons(list)
             historyList.removeAllViews()
             if (list.isEmpty()) {
                 historyList.addView(TextView(this).apply {
@@ -536,6 +611,18 @@ class MainActivity : AppCompatActivity() {
             bar.visibility = if (t.state == Downloads.State.DONE || t.state == Downloads.State.CANCELED) View.GONE else View.VISIBLE
             bar.progress = if (t.total > 0) (t.bytes * 1000 / t.total).toInt() else 0
         }
+    }
+
+    /** 지금 쓸 수 있는 버튼만 보여주기 */
+    private fun updateHistoryButtons(list: List<Downloads.Task>) {
+        fun show(id: Int, on: Boolean) { findViewById<View>(id).visibility = if (on) View.VISIBLE else View.GONE }
+        val active = list.any { it.state == Downloads.State.QUEUED || it.state == Downloads.State.RUNNING }
+        val paused = list.any { it.state == Downloads.State.PAUSED }
+        val failed = list.any { it.state == Downloads.State.FAILED }
+        show(R.id.btnPauseAll, active)
+        show(R.id.btnResumeAll, !active && (paused || failed))
+        show(R.id.btnCancelAll, active || paused)
+        show(R.id.btnClearHistory, failed || list.any { it.state == Downloads.State.DONE || it.state == Downloads.State.CANCELED })
     }
 
     /** 행의 제목과 버튼(상태가 바뀔 때만 다시 만들어짐) */
