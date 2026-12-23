@@ -11,8 +11,8 @@ android {
         applicationId = "com.xvd.downloader"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
 
     // 빌드마다 서명이 바뀌면 덮어 설치가 안 되므로 디버그 키를 고정

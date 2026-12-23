@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.OsConstants
 import android.text.InputType
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -23,6 +25,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.ConnectException
 import java.net.InetAddress
+import java.net.NoRouteToHostException
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ArrayBlockingQueue
@@ -270,6 +273,7 @@ class ShareActivity : AppCompatActivity() {
             closeQuietly(s)
             return
         }
+        if (nearby.heard(l, req)) { closeQuietly(s); return }
         if (!Sync.busy.compareAndSet(false, true)) {
             runCatching { Transfer.refuse(l, "상대가 다른 파일을 주고받는 중이에요") }
             closeQuietly(s)
@@ -400,8 +404,10 @@ class ShareActivity : AppCompatActivity() {
                     when {
                         byUser -> "중지했어요. 이미 넘어간 파일은 남아 있어요"
                         e is Transfer.Refused -> e.message.orEmpty()
-                        e is ConnectException -> "연결하지 못했어요. 같은 Wi-Fi인지, 상대 폰에 이 화면이 열려 있는지 확인해 주세요"
-                        e is SocketTimeoutException -> "응답이 없어요. 상대 폰에 이 화면이 열려 있는지 확인해 주세요"
+                        errno(e) == OsConstants.ECONNREFUSED -> "상대 폰까지는 닿았는데 받을 준비가 안 돼 있어요. 상대 폰에서 이 화면을 다시 열고, 열어 둔 채로 눌러 주세요"
+                        e is ConnectException || e is NoRouteToHostException -> "상대 폰에 닿지 않아요. 공유기가 폰끼리의 통신을 막는 것 같아요. 한쪽 폰의 핫스팟에 다른 폰을 연결해 보세요" +
+                            (errno(e)?.let { "\n(${OsConstants.errnoName(it)})" } ?: "")
+                        e is SocketTimeoutException -> "응답이 없어요. 상대 폰에 이 화면이 열려 있는데도 이러면, 한쪽 폰의 핫스팟에 다른 폰을 연결해 보세요"
                         else -> "끊겼어요. 다시 하면 남은 파일만 넘어가요"
                     }, true
                 )
@@ -409,6 +415,9 @@ class ShareActivity : AppCompatActivity() {
             if (!isDestroyed) countItems()
         }
     }
+
+    private fun errno(e: Throwable): Int? =
+        generateSequence(e) { it.cause }.take(5).filterIsInstance<ErrnoException>().firstOrNull()?.errno
 
     private fun setStatus(msg: String, error: Boolean = false) {
         status.visibility = View.VISIBLE
