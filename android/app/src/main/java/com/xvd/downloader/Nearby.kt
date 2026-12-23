@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.IOException
 import java.net.Inet4Address
@@ -20,6 +21,8 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** 같은 Wi-Fi 에 나를 알리고, 다른 폰을 찾고, 들어오는 연결을 받는다. 콜백 onChange/onFail 은 UI 스레드 */
@@ -30,6 +33,10 @@ class Nearby(
     companion object {
         const val PORT = 47653
         private const val SERVICE = "_xvdshare._tcp."
+        private const val HELLO_EVERY = 10_000L
+        private const val HEARD_FOR = 35_000L
+        private const val RESOLVE_LIMIT = 8_000L
+        private const val SCAN_EVERY = 20_000L
         private val NAME_RE = Regex("""^(.*) #([0-9a-f]{16})(?: \(\d+\))?$""")
 
         /** 이 폰의 Wi-Fi(또는 핫스팟) 주소 */
@@ -42,7 +49,8 @@ class Nearby(
         }.getOrNull()
     }
 
-    class Found(val id: String, val name: String, val host: InetAddress, val port: Int)
+    /** heardAt: 상대가 직접 알려 와서 알게 된 시각. 0 이면 내가 찾은 것 */
+    class Found(val id: String, val name: String, val host: InetAddress, val port: Int, val heardAt: Long = 0)
 
     private val ui = Handler(Looper.getMainLooper())
     private val nsd = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -52,6 +60,10 @@ class Nearby(
     private var multicast: WifiManager.MulticastLock? = null
     private val queue = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
+    private val tries = HashMap<String, Int>()
+    private val tick = Runnable { onTick() }
+    private val scan = Runnable { onScan() }
+    @Volatile private var scanning = false
     @Volatile var found: Map<String, Found> = emptyMap()
         private set
     val port: Int get() = server?.localPort ?: 0
@@ -107,12 +119,93 @@ class Nearby(
         } catch (e: Exception) {
             ui.post(onFail)
         }
+        ui.postDelayed(tick, HELLO_EVERY)
+        ui.postDelayed(scan, 4_000)
         return true
+    }
+
+    // ---------------- 한쪽만 찾을 때: 찾은 쪽이 상대에게 직접 알려 줌 ----------------
+
+    private fun onTick() {
+        if (server == null) return
+        val now = SystemClock.elapsedRealtime()
+        val alive = found.filterValues { it.heardAt == 0L || now - it.heardAt < HEARD_FOR }
+        if (alive.size != found.size) { found = alive; onChange() }
+        alive.values.forEach { hello(it) } // 답이 오면 목록에 계속 남고, 안 오면 곧 사라짐
+        ui.postDelayed(tick, HELLO_EVERY)
+    }
+
+    private fun hello(f: Found) {
+        runCatching { io.execute { runCatching { sayHello(Sync.connect(ctx, f.host, f.port) {}) } } }
+    }
+
+    /** 나를 알리고 상대의 번호와 이름을 받음 */
+    private fun sayHello(sock: Socket) = sock.use { s ->
+        val myPort = port
+        if (myPort == 0) return@use
+        val l = Link.open(s, Pairs.id(), null)
+        Transfer.writeJson(l, JSONObject().put("op", "hello").put("id", Pairs.id()).put("from", Pairs.deviceName(ctx)).put("port", myPort))
+        val r = Transfer.readJson(l)
+        if (r.optBoolean("ok")) add(r.optString("id"), r.optString("from"), s.inetAddress, s.port)
+    }
+
+    /**
+     * 공유기나 폰이 자동 찾기 신호(mDNS)를 막는 경우: 아무도 못 찾았으면
+     * 같은 Wi-Fi(내 주소의 마지막 자리 1~254)에서 이 앱의 포트가 열린 폰을 직접 찾음
+     */
+    private fun onScan() {
+        if (server == null) return
+        ui.postDelayed(scan, SCAN_EVERY)
+        if (scanning || found.isNotEmpty()) return
+        val me = myAddress() ?: return
+        val base = me.substringBeforeLast('.')
+        scanHosts((1..254).map { "$base.$it" }.filter { it != me })
+    }
+
+    internal fun scanHosts(hosts: List<String>) {
+        scanning = true
+        io.execute {
+            val pool = Executors.newFixedThreadPool(32)
+            try {
+                hosts.forEach { a ->
+                    pool.execute {
+                        if (server != null) runCatching { sayHello(Sync.connect(ctx, InetAddress.getByName(a), PORT, 700) {}) }
+                    }
+                }
+                pool.shutdown()
+                pool.awaitTermination(60, TimeUnit.SECONDS)
+            } finally {
+                pool.shutdownNow()
+                scanning = false
+            }
+        }
+    }
+
+    /** 상대가 알려 온 경우 목록에 추가. hello 가 아니면 false */
+    fun heard(l: Link, req: JSONObject): Boolean {
+        if (req.optString("op") != "hello") return false
+        runCatching { Transfer.writeJson(l, JSONObject().put("ok", true).put("id", Pairs.id()).put("from", Pairs.deviceName(ctx))) }
+        add(req.optString("id"), req.optString("from"), l.sock.inetAddress, req.optInt("port"))
+        return true
+    }
+
+    private fun add(id: String, rawName: String, host: InetAddress?, p: Int) {
+        val name = Pairs.cleanName(rawName).ifEmpty { "이름 없는 폰" }
+        if (!Pairs.validId(id) || id == Pairs.id() || p !in 1..65535 || host == null) return
+        ui.post {
+            val old = found[id]
+            if (server == null || old?.heardAt == 0L || (old == null && found.size >= 30)) return@post
+            found = found + (id to Found(id, name, host, p, SystemClock.elapsedRealtime()))
+            if (old == null || old.host != host || old.port != p) onChange()
+        }
     }
 
     fun stop() {
         runCatching { server?.close() }
         server = null
+        ui.removeCallbacks(tick)
+        ui.removeCallbacks(scan)
+        tries.clear()
         reg?.let { l -> runCatching { nsd.unregisterService(l) } }
         disc?.let { l -> runCatching { nsd.stopServiceDiscovery(l) } }
         reg = null
@@ -130,11 +223,27 @@ class Nearby(
         val next = queue.removeFirstOrNull() ?: return
         val (name, id) = NAME_RE.find(next.serviceName)!!.destructured
         resolving = true
+        var finished = false
         fun done(f: Found?) = ui.post {
+            if (finished) return@post
+            finished = true
             resolving = false
-            if (f != null && server != null) { found = found + (id to f); onChange() }
+            if (server != null) {
+                if (f != null) {
+                    tries.remove(id)
+                    found = found + (id to f)
+                    onChange()
+                    hello(f)
+                } else {
+                    // 구형 폰에서는 자주 실패하므로 몇 번 더 시도
+                    val n = (tries[id] ?: 0) + 1
+                    tries[id] = n
+                    if (n < 5) ui.postDelayed({ if (server != null) { queue.add(next); resolveNext() } }, 1_500)
+                }
+            }
             resolveNext()
         }
+        ui.postDelayed({ done(null) }, RESOLVE_LIMIT) // 답이 아예 안 오면 막히지 않게
         try {
             nsd.resolveService(next, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(i: NsdServiceInfo, e: Int) { done(null) }
@@ -170,24 +279,24 @@ object Sync {
 
     /** 인터넷이 안 되는 Wi-Fi 여도 모바일 데이터가 아니라 Wi-Fi 로 연결 */
     @Suppress("DEPRECATION")
-    fun connect(ctx: Context, host: InetAddress, port: Int, onSocket: (Socket) -> Unit): Socket {
+    fun connect(ctx: Context, host: InetAddress, port: Int, timeout: Int = 5_000, onSocket: (Socket) -> Unit): Socket {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val wifi = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
         val makers = listOfNotNull(wifi?.let { n -> { n.socketFactory.createSocket() } }, { Socket() })
-        var last: Exception? = null
+        var first: Exception? = null
         for (make in makers) {
             var s: Socket? = null
             try {
                 s = make()
                 onSocket(s)
-                s.connect(InetSocketAddress(host, port), 5_000)
+                s.connect(InetSocketAddress(host, port), timeout)
                 return s
             } catch (e: Exception) {
                 runCatching { s?.close() }
-                last = e
+                first = first ?: e // Wi-Fi 로 시도했을 때의 이유가 더 정확함
             }
         }
-        throw last!!
+        throw first!!
     }
 
     /** 상대가 가진 것 중 내가 가진 적 없는 것만 받기 */

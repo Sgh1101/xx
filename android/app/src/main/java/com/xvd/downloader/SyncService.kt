@@ -105,7 +105,9 @@ class SyncService : Service() {
             val l = try { Link.accept(s, Pairs::find) } catch (e: Exception) { return }
             val p = l.peer
             try {
-                val op = Transfer.readJson(l).optString("op")
+                val req = Transfer.readJson(l)
+                if (nearby?.heard(l, req) == true) return
+                val op = req.optString("op")
                 if (p == null || op != "sync") { Transfer.refuse(l, "지금은 자동 동기화 중이에요"); return }
                 if (stopping || !Sync.busy.compareAndSet(false, true)) { Transfer.refuse(l, "상대가 다른 파일을 주고받는 중이에요"); return }
             } catch (e: Exception) {
