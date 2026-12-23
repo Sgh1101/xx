@@ -2,6 +2,7 @@ package com.xvd.downloader
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -123,6 +124,7 @@ class MainActivity : AppCompatActivity() {
         loginHint = findViewById(R.id.loginHint)
 
         Downloads.init(this)
+        Pairs.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -142,6 +144,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.tabHistory).setOnClickListener { selectTab(2) }
         findViewById<View>(R.id.tabSettings).setOnClickListener { selectTab(3) }
         btnWifi.setOnClickListener { setWifiOnly(!Settings.wifiOnly(this)) }
+        findViewById<View>(R.id.btnShare).setOnClickListener { openShare(null) }
         findViewById<View>(R.id.btnPauseAll).setOnClickListener { Downloads.pauseAll() }
         findViewById<View>(R.id.btnResumeAll).setOnClickListener { Downloads.resumeAll() }
         findViewById<View>(R.id.btnCancelAll).setOnClickListener {
@@ -720,7 +723,7 @@ class MainActivity : AppCompatActivity() {
         val done = list.count { it.state == Downloads.State.DONE }
         findViewById<TextView>(R.id.historySummary).text =
             if (list.isEmpty()) "받은 영상과 사진이 여기에 모여요"
-            else (if (active > 0) "받는 중 $active · " else "") + "완료 $done · 길게 누르면 목록에서 지워요"
+            else (if (active > 0) "받는 중 $active · " else "") + "완료 $done · 길게 누르면 보내기·지우기"
     }
 
     /** 하단 기록 탭에 받는 중인 개수 표시 */
@@ -783,9 +786,40 @@ class MainActivity : AppCompatActivity() {
         cancel.setOnClickListener { Downloads.cancel(t.id) }
         row.setOnClickListener { if (t.state == Downloads.State.DONE) openVideo(t) }
         row.setOnLongClickListener {
-            confirm("이 항목을 목록에서 지울까요?\n받은 파일은 그대로 남아요.", "지우기") { Downloads.remove(t.id) }
+            showItemMenu(t)
             true
         }
+    }
+
+    /** 길게 눌렀을 때: 받은 파일이면 보내기·공유, 그 밖에는 지우기만 */
+    private fun showItemMenu(t: Downloads.Task) {
+        val remove = "목록에서 지우기" to {
+            confirm("이 항목을 목록에서 지울까요?\n받은 파일은 그대로 남아요.", "지우기") { Downloads.remove(t.id) }
+        }
+        if (t.state != Downloads.State.DONE) { remove.second(); return }
+        val menu = listOf(
+            "옆 폰으로 보내기 (같은 Wi-Fi)" to { openShare(t) },
+            "다른 앱으로 공유" to { shareToApp(t) },
+            remove
+        )
+        AlertDialog.Builder(this).setTitle(titleOf(t))
+            .setItems(menu.map { it.first }.toTypedArray()) { _, i -> menu[i].second() }
+            .show()
+    }
+
+    /** null 이면 받은 파일 전부 */
+    private fun openShare(t: Downloads.Task?) {
+        startActivity(Intent(this, ShareActivity::class.java).apply {
+            if (t != null) putStringArrayListExtra(ShareActivity.EXTRA_IDS, arrayListOf(t.id))
+        })
+    }
+
+    private fun shareToApp(t: Downloads.Task) {
+        val uri = t.uri?.let { Uri.parse(it) } ?: run { toast("파일을 열 수 없어요. 잠시 후 다시 눌러 보세요"); return }
+        val send = Intent(Intent.ACTION_SEND).setType(Downloads.mimeOf(t.name)).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uri)
+        startActivity(Intent.createChooser(send, null))
     }
 
     private fun openVideo(t: Downloads.Task) {
