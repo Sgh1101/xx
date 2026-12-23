@@ -8,6 +8,7 @@
     <color name="muted">#8B98A5</color>
     <color name="accent">#4DA3FF</color>
     <color name="accent2">#8B5CF6</color>
+    <color name="selected">#2B5F9E</color>
     <color name="danger">#FF6B81</color>
     <color name="ic_launcher_background">#0B0D10</color>
 </resources>

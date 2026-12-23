@@ -67,6 +67,7 @@
 
                     <ImageButton
                         android:id="@+id/btnPaste"
+                        android:foreground="@drawable/fg_ripple"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
                         android:background="@drawable/bg_chip"
@@ -77,12 +78,13 @@
 
                 <TextView
                     android:id="@+id/btnFetch"
+                    android:foreground="@drawable/fg_ripple"
                     android:layout_width="match_parent"
                     android:layout_height="54dp"
                     android:layout_marginTop="12dp"
                     android:background="@drawable/bg_button_primary"
                     android:gravity="center"
-                    android:text="가져오기"
+                    android:text="붙여넣고 가져오기"
                     android:textColor="#FFFFFF"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -111,7 +113,7 @@
                     android:background="@drawable/bg_card"
                     android:lineSpacingExtra="4dp"
                     android:padding="18dp"
-                    android:text="💡 X 앱에서 트윗의 공유 버튼 → 이 앱을 고르면 링크가 자동으로 들어와요.\n\n계정의 영상을 한꺼번에 받으려면 아래 ‘X 브라우저’ 탭을 쓰세요."
+                    android:text="💡 X 앱에서 트윗의 공유 버튼 → 이 앱을 고르면 링크가 자동으로 들어와요.\n\n계정의 영상을 한꺼번에 받으려면 아래 ‘X’ 탭에서 그 계정의 프로필로 들어가세요."
                     android:textColor="@color/muted"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -162,6 +164,7 @@
 
                 <TextView
                     android:id="@+id/loginHintClose"
+                    android:foreground="@drawable/fg_ripple"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:gravity="center"
@@ -211,11 +214,11 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/historySummary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="20dp"
                 android:layout_marginTop="4dp"
-                android:text="완료된 항목을 누르면 재생, 길게 누르면 기록에서 지워요"
                 android:textColor="@color/muted"
                 android:textSize="13sp" />
 
@@ -235,6 +238,7 @@
 
                     <TextView
                         android:id="@+id/btnWifi"
+                        android:foreground="@drawable/fg_ripple"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
@@ -249,6 +253,7 @@
 
                     <TextView
                         android:id="@+id/btnPauseAll"
+                        android:foreground="@drawable/fg_ripple"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
@@ -257,12 +262,13 @@
                         android:paddingTop="9dp"
                         android:paddingEnd="14dp"
                         android:paddingBottom="9dp"
-                        android:text="⏸ 전체 일시정지"
+                        android:text="모두 일시정지"
                         android:textColor="@color/muted"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                     <TextView
                         android:id="@+id/btnResumeAll"
+                        android:foreground="@drawable/fg_ripple"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
@@ -271,12 +277,13 @@
                         android:paddingTop="9dp"
                         android:paddingEnd="14dp"
                         android:paddingBottom="9dp"
-                        android:text="▶ 전체 이어받기"
+                        android:text="모두 이어받기"
                         android:textColor="@color/accent"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                     <TextView
                         android:id="@+id/btnCancelAll"
+                        android:foreground="@drawable/fg_ripple"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
@@ -285,12 +292,13 @@
                         android:paddingTop="9dp"
                         android:paddingEnd="14dp"
                         android:paddingBottom="9dp"
-                        android:text="■ 전체 중지"
+                        android:text="모두 중지"
                         android:textColor="@color/danger"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                     <TextView
                         android:id="@+id/btnClearHistory"
+                        android:foreground="@drawable/fg_ripple"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
@@ -299,7 +307,7 @@
                         android:paddingTop="9dp"
                         android:paddingEnd="14dp"
                         android:paddingBottom="9dp"
-                        android:text="완료 항목 지우기"
+                        android:text="목록 비우기"
                         android:textColor="@color/muted"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -347,10 +355,20 @@
                     android:textSize="28sp"
                     android:textStyle="bold" />
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="20dp"
+                    android:text="받는 방식"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:paddingStart="16dp"
@@ -476,10 +494,20 @@
                         android:layout_marginStart="12dp" />
                 </LinearLayout>
             </LinearLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="20dp"
+                    android:text="화질과 속도"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="8dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:paddingStart="16dp"
@@ -555,10 +583,20 @@
                 </LinearLayout>
             </LinearLayout>
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:layout_marginTop="20dp"
+                    android:text="X 탭"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="8dp"
                     android:background="@drawable/bg_card"
                     android:orientation="vertical"
                     android:padding="16dp">
@@ -566,7 +604,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="X 탭 다운로드 버튼"
+                        android:text="떠 있는 다운로드 버튼"
                         android:textColor="@color/text"
                         android:textSize="15sp"
                         android:textStyle="bold" />
@@ -590,6 +628,7 @@
 
                     <TextView
                         android:id="@+id/btnResetPos"
+                        android:foreground="@drawable/fg_ripple"
                         android:layout_width="match_parent"
                         android:layout_height="40dp"
                         android:layout_marginTop="10dp"
@@ -640,6 +679,7 @@
 
             <LinearLayout
                 android:id="@+id/tabLink"
+                android:foreground="@drawable/fg_ripple"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
@@ -662,6 +702,7 @@
 
             <LinearLayout
                 android:id="@+id/tabWeb"
+                android:foreground="@drawable/fg_ripple"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
@@ -684,17 +725,40 @@
 
             <LinearLayout
                 android:id="@+id/tabHistory"
+                android:foreground="@drawable/fg_ripple"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:gravity="center"
                 android:orientation="vertical">
 
-                <ImageView
-                    android:id="@+id/tabHistoryIcon"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:src="@drawable/ic_history" />
+                <FrameLayout
+                    android:layout_width="56dp"
+                    android:layout_height="20dp">
+
+                    <ImageView
+                        android:id="@+id/tabHistoryIcon"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center_horizontal"
+                        android:src="@drawable/ic_history" />
+
+                    <TextView
+                        android:id="@+id/tabHistoryBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="15dp"
+                        android:layout_gravity="end|top"
+                        android:background="@drawable/bg_badge"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:minWidth="15dp"
+                        android:paddingStart="4dp"
+                        android:paddingEnd="4dp"
+                        android:textColor="#FFFFFF"
+                        android:textSize="9sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/tabHistoryText"
@@ -706,6 +770,7 @@
 
             <LinearLayout
                 android:id="@+id/tabSettings"
+                android:foreground="@drawable/fg_ripple"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
