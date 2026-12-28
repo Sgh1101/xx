@@ -9,9 +9,11 @@
 - 파일은 `Download/X-Videos/` 에 저장됩니다.
 
 ## 설치
-GitHub Actions 가 푸시할 때마다 APK 를 빌드합니다.
-- 레포 **Releases → latest-debug** 에서 `app-debug.apk` 를 폰으로 받아 설치 (출처를 알 수 없는 앱 허용 필요)
-- 또는 Actions 실행 결과의 Artifacts 에서 받기
+- 레포 **[Releases](https://github.com/Sgh1101/xx/releases/latest)** 에서 `x-downloader-버전.apk` 를 폰으로 받아 설치 (출처를 알 수 없는 앱 허용 필요, Android 8.0 이상)
+- **예전 테스트용 `app-debug.apk`(1.6 이하)를 쓰던 경우:** 서명이 달라 덮어 설치가 안 됩니다. 한 번 지우고 새로 설치하세요. 받은 영상은 `Download/X-Videos/` 에 그대로 남지만, 앱 안의 기록·설정·X 로그인·폰 연결은 지워집니다. 폰끼리 보내기를 쓴다면 두 폰을 다시 연결하세요.
+
+## 새 버전 내기
+`android/app/build.gradle.kts` 의 `versionCode` 와 `versionName` 을 올린 뒤 같은 버전의 태그(예: `v1.7`)를 올리면, GitHub Actions 가 배포용 열쇠로 서명한 APK 를 Releases 에 올립니다. 그냥 푸시하면 검사와 테스트 빌드만 합니다.
 
 ## 직접 빌드
 Android Studio 로 `android/` 폴더를 열거나 `cd android && ./gradlew assembleDebug`
