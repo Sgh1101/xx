@@ -1,0 +1,55 @@
+name: Release APK
+
+# v1.7 같은 태그를 올리면 배포용 열쇠로 서명한 APK 를 Releases 에 올림
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Check that the tag matches versionName
+        run: grep -qF "versionName = \"${GITHUB_REF_NAME#v}\"" android/app/build.gradle.kts
+
+      - name: Lint and build signed release APK
+        working-directory: android
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          export RELEASE_KEYSTORE="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$RELEASE_KEYSTORE"' EXIT
+          printf %s "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RELEASE_KEYSTORE"
+          ./gradlew --no-daemon --no-configuration-cache lintRelease assembleRelease
+
+      # 서명이 안 됐거나 다른 열쇠면 여기서 멈춤 (열쇠가 바뀌면 덮어 설치가 안 됨)
+      - name: Verify signature
+        env:
+          CERT_SHA256: "06c4fb98f952d7f246ebe4b4466729242b2512ba23dd2f33ff77db37afa066af"
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | tee certs.txt
+          grep -q "SHA-256 digest: $CERT_SHA256" certs.txt
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="x-downloader-${GITHUB_REF_NAME#v}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --verify-tag --latest \
+            --title "X 다운로더 $GITHUB_REF_NAME" \
+            --notes "안드로이드 8.0 이상에 설치하는 APK 입니다. 예전 테스트용 app-debug.apk(1.6 이하)를 쓰고 있었다면 서명이 달라 덮어 설치가 안 되니, 한 번 지우고 새로 설치하세요. 받은 영상은 Download/X-Videos 폴더에 남지만 앱 안의 기록·설정·로그인·폰 연결은 지워집니다."
